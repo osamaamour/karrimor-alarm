@@ -26,6 +26,7 @@ from pathlib import Path
 
 import requests
 from bs4 import BeautifulSoup
+from curl_cffi import requests as browser_requests  # looks like real Chrome to the shop
 
 BASE = "https://www.sportsdirect.com"
 LISTING_URLS = [
@@ -44,24 +45,22 @@ SIZE_PATTERNS = [
     re.compile(r"\b43\b"),            # e.g. "9 (43)", "EU 43", "43"
 ]
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
-        "(KHTML, like Gecko) Chrome/131.0 Safari/537.36"
-    ),
-    "Accept-Language": "en-GB,en;q=0.9",
-    "Accept": "text/html,application/xhtml+xml",
-}
-
-session = requests.Session()
-session.headers.update(HEADERS)
+session = browser_requests.Session(impersonate="chrome")
+session.headers.update({"Accept-Language": "en-GB,en;q=0.9"})
 
 
 # ---------------------------------------------------------------- helpers
-def get(url):
-    r = session.get(url, timeout=30)
-    r.raise_for_status()
-    return r.text
+def get(url, tries=3):
+    for attempt in range(1, tries + 1):
+        try:
+            r = session.get(url, timeout=45)
+            r.raise_for_status()
+            return r.text
+        except Exception as e:
+            print(f"[warn] {url} attempt {attempt}: {e}")
+            if attempt == tries:
+                raise
+            time.sleep(5 * attempt)
 
 
 def save_debug(name, html):
@@ -98,7 +97,7 @@ def collect_product_links():
             url = base_url if page == 1 else f"{base_url}?dcp={page}"
             try:
                 html = get(url)
-            except requests.RequestException as e:
+            except Exception as e:
                 print(f"[warn] listing {url}: {e}")
                 break
             save_debug(f"listing_{page}.html", html)
@@ -266,7 +265,7 @@ def main():
     for key, url in links.items():
         try:
             html = get(url)
-        except requests.RequestException as e:
+        except Exception as e:
             print(f"[warn] product {url}: {e}")
             continue
         save_debug(f"product_{key}.html", html)
